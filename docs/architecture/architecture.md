@@ -1,0 +1,27 @@
+# Architecture overview
+
+## Containers
+| Container | Technology | Responsibility |
+|---|---|---|
+| Web Application | React SPA (static files) | All screens in the browser. Calls the Backend API; holds no business rules. |
+| Backend API | FastAPI modular monolith (Python), REST/JSON | All business rules: items, lost reports, matching, claims, status changes, role checks, audit log, CSV reports. |
+| Background Worker | Python process, same codebase as the API | Runs queued and scheduled jobs: send notifications, compute matches, flag items after 90 days, anonymise closed cases after 12 months. |
+| Database | PostgreSQL | Users (name, email, role), items, lost reports, claims, statuses, audit log, job queue, full-text search index. |
+| Photo Storage | S3-compatible object storage | Item photos; the browser loads them through short-lived signed URLs issued by the API. |
+
+External systems: University SSO (login, role), Email Service (notifications), Campus Building Directory (building/room list).
+
+![Container diagram](container-diagram.png)
+
+## Selected architecture: layered modular monolith
+The backend is one deployable application divided into business modules. Each module has the layers `api → application → domain`, and `infrastructure` implements repositories and external adapters. Modules talk to each other only through public application services. See [ADR-001](../adr/0001-layered-modular-monolith.md).
+
+### Why it fits
+The requirements share one data model (items ↔ reports ↔ claims ↔ statuses), the team is four students with one semester, and hosting must be free (C3). A single deployable with clear internal modules is the simplest structure that still keeps responsibilities separated.
+
+### Quality attributes supported
+- **QA2 Security and privacy:** every request passes through the same authentication guard and role check in the application layer before private fields are returned or a status is changed. The audit-log entry is written in the same database transaction as the decision, so a denied attempt cannot be lost.
+- **QA3 Performance:** search is a single in-process call from the API to PostgreSQL full-text search over indexed columns, with paginated results and photo thumbnails served directly from object storage. Slow work (emails, matching) runs in the worker so it never delays a search or a form submit.
+
+### Alternative considered: microservices
+Rejected mainly because of C3: several services, databases and a message broker cannot be run and maintained by four students on free hosting within one semester, and they would make authorization and audit logging distributed and harder to verify for QA2.

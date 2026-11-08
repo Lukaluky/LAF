@@ -1,0 +1,51 @@
+// C4 Level 2 — Container diagram, Campus Lost-and-Found System (Milestone 3 update)
+// Render: dot -Tpng -Gdpi=200 container-diagram.dot -o container-diagram.png
+// Solid blue = implemented in the Milestone 3 prototype. Light dashed = designed, not yet built.
+digraph containers {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=11, nodesep=0.5, ranksep=0.7, pad=0.3, newrank=true];
+  node  [fontname="DejaVu Sans", fontsize=10, shape=box, style="rounded,filled", margin="0.18,0.10"];
+  edge  [fontname="DejaVu Sans", fontsize=8.5, color="#555555", fontcolor="#333333", arrowsize=0.7];
+
+  owner  [label=<<b>Owner / Finder</b><br/><font point-size="8.5">[Person] student or staff member<br/>reports, searches, claims items</font>>, fillcolor="#1f5fa8", fontcolor=white, color="#174a84"];
+  staff  [label=<<b>Lost-and-Found Staff</b><br/><font point-size="8.5">[Person] security desk, library<br/>verifies claims, records handover</font>>, fillcolor="#1f5fa8", fontcolor=white, color="#174a84"];
+  admin  [label=<<b>Administrator</b><br/><font point-size="8.5">[Person] Student Affairs / IT<br/>roles, retention rules, reports</font>>, fillcolor="#1f5fa8", fontcolor=white, color="#174a84"];
+  { rank=same; owner; staff; admin; }
+
+  subgraph cluster_system {
+    label=<<b>Campus Lost-and-Found System</b>  [software system boundary]>;
+    style="dashed,rounded"; color="#1f5fa8"; fontcolor="#1f5fa8"; fontsize=11; margin=18;
+
+    web [label=<<b>Web Application</b>  <i>(planned)</i><br/><font point-size="8.5">[Container: React SPA]<br/>Not in the prototype. Until then users call the<br/>API through Swagger UI (/docs) or an HTTP client.</font>>, fillcolor="#dbe7f5", fontcolor="#1f3b5c", color="#7fa3cc", style="rounded,filled,dashed"];
+
+    api [label=<<b>Backend API</b>  <i>(implemented)</i><br/><font point-size="8.5">[Container: FastAPI modular monolith (Python), REST/JSON]<br/>Modules in prototype: items, claims, audit, notifications.<br/>Item lifecycle via State pattern; role check + audit log.</font>>, fillcolor="#3f86d1", fontcolor=white, color="#2f6db0"];
+
+    worker [label=<<b>Background Worker</b>  <i>(planned)</i><br/><font point-size="8.5">[Container: Python process, same codebase]<br/>Will read notification_outbox and send email,<br/>compute matches, flag 90-day items.</font>>, fillcolor="#dbe7f5", fontcolor="#1f3b5c", color="#7fa3cc", style="rounded,filled,dashed"];
+
+    db [label=<<b>Database</b>  <i>(implemented)</i><br/><font point-size="8.5">[Container: SQLite in prototype → PostgreSQL target]<br/>items, claims, audit_log, notification_outbox<br/>(same SQLAlchemy models for both engines).</font>>, shape=cylinder, fillcolor="#3f86d1", fontcolor=white, color="#2f6db0", margin="0.20,0.14"];
+
+    files [label=<<b>Photo Storage</b>  <i>(planned)</i><br/><font point-size="8.5">[Container: S3-compatible object storage]<br/>Item photos via signed URLs.</font>>, shape=cylinder, fillcolor="#dbe7f5", fontcolor="#1f3b5c", color="#7fa3cc", style="filled,dashed", margin="0.20,0.14"];
+
+    { rank=same; api; worker; }
+    { rank=same; db; files; }
+  }
+
+  sso   [label=<<b>University SSO</b><br/><font point-size="8.5">[External system]<br/>prototype: stubbed by<br/>X-User-Id / X-User-Role headers</font>>, fillcolor="#e6e6e6", color="#8a8a8a", style="rounded,filled,dashed"];
+  email [label=<<b>Email Service</b><br/><font point-size="8.5">[External system]<br/>delivers notification emails</font>>, fillcolor="#e6e6e6", color="#8a8a8a", style="rounded,filled,dashed"];
+  dir   [label=<<b>Campus Building Directory</b><br/><font point-size="8.5">[External system]<br/>building and room list</font>>, fillcolor="#e6e6e6", color="#8a8a8a", style="rounded,filled,dashed"];
+  { rank=same; sso; dir; email; }
+  db -> dir [style=invis];
+  files -> sso [style=invis];
+
+  owner -> web  [label="  uses (HTTPS)", style=dashed];
+  staff -> web  [label="  uses (HTTPS)", style=dashed];
+  admin -> web  [label="  uses (HTTPS)", style=dashed];
+  owner -> api  [label="prototype: Swagger UI /\nHTTP client (JSON)", color="#1f5fa8", fontcolor="#1f5fa8", penwidth=1.4];
+  staff -> api  [label="prototype: Swagger UI", color="#1f5fa8", fontcolor="#1f5fa8", penwidth=1.4];
+  web   -> api  [label="  calls REST API with SSO token\n  (JSON/HTTPS)", style=dashed];
+  api   -> sso  [label="validates token, reads role\n(OIDC/JWKS) — stubbed", style=dashed];
+  api   -> dir  [label="looks up buildings/rooms\n(planned)", style=dashed];
+  api   -> db   [label="reads/writes items & claims,\nwrites audit log + outbox\nin one transaction (SQL)", color="#1f5fa8", penwidth=1.4];
+  api   -> files [label="stores photos (planned)", style=dashed];
+  worker -> db  [label="polls notification_outbox\n(planned)", style=dashed];
+  worker -> email [label="sends notifications\n(SMTP/HTTPS, planned)", style=dashed];
+}

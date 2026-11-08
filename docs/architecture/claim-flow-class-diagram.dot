@@ -1,0 +1,47 @@
+// Class diagram — "Report and claim a found item" (Milestone 3)
+// Render: dot -Tpng -Gdpi=200 claim-flow-class-diagram.dot -o claim-flow-class-diagram.png
+digraph classes {
+  graph [rankdir=TB, fontname="DejaVu Sans", nodesep=0.35, ranksep=0.55, pad=0.25];
+  node  [shape=plain, fontname="DejaVu Sans", fontsize=9];
+  edge  [fontname="DejaVu Sans", fontsize=8, color="#444444", arrowsize=0.7];
+
+  ClaimService [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#eaf2fb" color="#2f6db0">
+    <tr><td><b>ClaimService</b><br/><font point-size="7">claims/application</font></td></tr><hr/>
+    <tr><td align="left">+ submit(user, item_id, proof)<br align="left"/>+ approve(user, claim_id)<br align="left"/>+ reject(user, claim_id, reason)<br align="left"/>- _require_staff(user, action)<br align="left"/></td></tr></table>>];
+
+  Claim [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#ffffff" color="#555555">
+    <tr><td><b>Claim</b><br/><font point-size="7">claims/domain</font></td></tr><hr/>
+    <tr><td align="left">status: PENDING | APPROVED | REJECTED<br align="left"/>claimant_id, proof, decided_by<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ approve(staff_id)<br align="left"/>+ reject(staff_id, reason)<br align="left"/></td></tr></table>>];
+
+  ItemService [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#eaf2fb" color="#2f6db0">
+    <tr><td><b>ItemService</b><br/><font point-size="7">items/application (public API of module)</font></td></tr><hr/>
+    <tr><td align="left">+ report_found(user, cmd)<br align="left"/>+ reserve_for_claim(item_id, claimant)<br align="left"/>+ complete_handover(item_id, owner)<br align="left"/>+ release_claim(item_id)<br align="left"/></td></tr></table>>];
+
+  Item [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a">
+    <tr><td><b>Item</b>  «Context»<br/><font point-size="7">items/domain</font></td></tr><hr/>
+    <tr><td align="left">status: ItemStatus<br align="left"/>private_details, returned_to<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ state: ItemState<br align="left"/>+ submit_claim() / approve_claim()<br align="left"/>+ reject_claim() / flag_unclaimed()<br align="left"/></td></tr></table>>];
+
+  ItemState [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a">
+    <tr><td><b><i>ItemState</i></b>  «State»</td></tr><hr/>
+    <tr><td align="left">+ submit_claim(item)<br align="left"/>+ approve_claim(item, owner)<br align="left"/>+ reject_claim(item)<br align="left"/>+ flag_unclaimed(item)<br align="left"/><i>default: raise InvalidTransition</i><br align="left"/></td></tr></table>>];
+
+  Available [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a"><tr><td><b>AvailableState</b></td></tr><hr/><tr><td align="left">submit_claim, flag_unclaimed</td></tr></table>>];
+  Pending   [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a"><tr><td><b>ClaimPendingState</b></td></tr><hr/><tr><td align="left">approve_claim, reject_claim</td></tr></table>>];
+  Flagged   [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a"><tr><td><b>FlaggedState</b></td></tr><hr/><tr><td align="left">submit_claim</td></tr></table>>];
+  Returned  [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#fff6e0" color="#b07d1a"><tr><td><b>ReturnedState</b></td></tr><hr/><tr><td align="left">(final — nothing allowed)</td></tr></table>>];
+
+  ItemRepo  [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#f2f2f2" color="#777777"><tr><td>«interface» <b>ItemRepository</b></td></tr><hr/><tr><td align="left">SqlAlchemy… / InMemory…</td></tr></table>>];
+  ClaimRepo [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#f2f2f2" color="#777777"><tr><td>«interface» <b>ClaimRepository</b></td></tr><hr/><tr><td align="left">SqlAlchemy… / InMemory…</td></tr></table>>];
+  Audit     [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#eaf2fb" color="#2f6db0"><tr><td><b>AuditService</b></td></tr><hr/><tr><td align="left">+ record(actor, action, target, outcome)</td></tr></table>>];
+  Notifier  [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#f2f2f2" color="#777777"><tr><td>«interface» <b>Notifier</b></td></tr><hr/><tr><td align="left">OutboxNotifier / FakeNotifier (tests)</td></tr></table>>];
+
+  ClaimService -> ItemService [label=" uses"];
+  ClaimService -> Claim [label=" creates"];
+  ClaimService -> ClaimRepo; ClaimService -> Audit; ClaimService -> Notifier;
+  ItemService -> Item [label=" loads / saves"];
+  ItemService -> ItemRepo;
+  Item -> ItemState [label=" delegates to\n current state", arrowhead=vee];
+  { Available Pending Flagged Returned } -> ItemState [arrowhead=onormal, style=solid];
+}
