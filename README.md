@@ -15,82 +15,127 @@ Items lost on campus end up at several unconnected places (security desk, librar
 | Sanzharyk Sayat | 200107052 |
 | Issabek | 230107061 |
 
-## Milestone 3 prototype — implemented user flow
-**Report and claim a found item:** a finder registers a found item → the owner finds it and submits a claim with
-proof → lost-and-found staff approve the claim and record the handover → the item is `RETURNED`, the owner is
-notified, and every denied action is in the audit log.
+## Implemented user flows
+1. **Report and claim a found item:** a finder registers a found item (with up to 3 photos) → the owner finds it
+   and submits a claim with proof → staff compare the proof with the private details, approve the claim and record
+   the handover → the item is `RETURNED`, the owner gets an email, and every denied action is in the audit log.
+2. **Owner known by student ID:** the finder enters the owner's student ID (e.g. from a lost student card) → the API
+   stores the item and an `item.owner_identified` event in one transaction → the outbox relay publishes it to
+   RabbitMQ → the notifier emails `<student_id>@stu.sdu.edu.kz` with a link to the item.
 
-### Setup and run
-Requires Python 3.11+.
+## Run everything with Docker
+Requires Docker Desktop.
+```bash
+cp .env.example .env        # optional, defaults work
+docker compose up -d --build
+python backend/scripts/demo_flow.py              # runs the flow above and prints each step
+```
+
+| Service | URL | Purpose |
+|---|---|---|
+| API + Swagger UI | http://localhost:8000/docs | REST API |
+| Mailpit | http://localhost:8025 | catches every email sent by the notifier |
+| RabbitMQ management | http://localhost:15672 (laf / laf) | exchanges, queues, retry queue, DLQ |
+| MinIO console | http://localhost:9001 (laf-minio / laf-minio-secret) | photo bucket `laf-photos` |
+| PostgreSQL | localhost:5432 (laf / laf, db `laf`) | database |
+
+Containers: `postgres`, `rabbitmq`, `minio`, `mailpit`, `api`, `relay` (outbox → RabbitMQ), `notifier` (RabbitMQ → SMTP).
+
+**Real emails.** By default all mail goes to Mailpit. To deliver to real inboxes, set `LAF_SMTP_*` in `.env`
+(see `.env.example`, e.g. Gmail with an app password) and run `docker compose up -d`.
+
+### Authentication
+Student ID + password. `POST /auth/register` (9-digit student ID) or `POST /auth/login` returns a JWT; send it as
+`Authorization: Bearer <token>` (in Swagger: **Authorize**). A staff account is created on start from
+`LAF_STAFF_ID` / `LAF_STAFF_PASSWORD` (default `staff` / `staff12345`). Students cannot register as staff.
+Known limitation: the student ID is not verified by email, so anyone could register with someone else's ID.
+University SSO would replace `app/shared/auth.py` only.
+
+### Local run without Docker
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+python -m venv .venv && .venv\Scripts\activate      # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload                         # API on http://127.0.0.1:8000
+uvicorn app.main:app --reload                         # SQLite, photos in memory, events stay in the outbox
 ```
-Open **http://127.0.0.1:8000/docs** (Swagger UI). Authentication is an SSO stub: fill `X-User-Id` and
-`X-User-Role` (`owner` | `staff` | `admin`) on each request.
-
-Run the whole flow from a second terminal and see every request/response:
-```bash
-python scripts/demo_flow.py
-```
-Data is stored in `backend/laf.db` (SQLite). To use PostgreSQL instead:
-`pip install "psycopg[binary]"` and `export LAF_DATABASE_URL=postgresql+psycopg://user:pass@localhost/laf`.
 
 ### Tests
 ```bash
 cd backend
-pytest -v          # 24 tests, no database server, no email, no network
+pytest -v          # no database server, broker, storage or email needed
 ```
 
-### API
+## API
 | Method | Path | Who | What |
 |---|---|---|---|
-| POST | `/items` | any user | report a found item (FR1) |
-| GET | `/items?q=` | any user | search items; private details only for staff (FR3, QA2) |
-| GET | `/items/{id}` | any user | item details |
-| POST | `/items/{id}/claims` | owner | submit a claim (FR5) |
-| GET | `/claims?status=PENDING` | staff | claim queue |
-| POST | `/claims/{id}/approve` | staff | verify owner, record handover → item `RETURNED` |
+| POST | `/auth/register` · `/auth/login` | anyone | get a JWT |
+| GET | `/auth/me` | user | profile and notification email |
+| POST | `/items` | user | report a found item, optional `owner_student_id` (FR1) |
+| POST | `/items/{id}/photos` | finder, staff | upload a photo to MinIO (JPEG/PNG/WebP, ≤ 5 MB, ≤ 3) |
+| GET | `/items?q=` | user | search; private fields only for finder and staff (FR3, QA2) |
+| GET | `/items/for-me` | user | items registered with my student ID |
+| GET | `/items/reported` | user | items I reported |
+| GET | `/items/{id}` | user | item details with presigned photo URLs |
+| POST | `/items/{id}/claims` | user | submit a claim (FR5) |
+| GET | `/claims/mine` | user | my claims |
+| GET | `/claims?status=PENDING` | staff | claim queue with proof and private details side by side |
+| POST | `/claims/{id}/approve` | staff | record handover → item `RETURNED` |
 | POST | `/claims/{id}/reject` | staff | reject → item back to `AVAILABLE` |
 | GET | `/audit` | staff | audit log (allowed and denied actions) |
 
-### Design pattern
-**State** for the item lifecycle — see [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md) and
-`backend/app/modules/items/domain/states.py`.
+All ids of items, claims and photos are UUIDs.
+
+## Messaging (RabbitMQ)
+See [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
+- Events: `item.owner_identified`, `claim.submitted`, `claim.approved`, `claim.rejected` on topic exchange `laf.events`.
+- **No lost events:** the API writes events to the `outbox` table in the same transaction as the change;
+  the relay publishes with publisher confirms and marks rows published afterwards.
+- **Idempotent consumer:** `message_id = outbox-<id>`; the notifier stores processed ids in `processed_messages`
+  and skips duplicates, so a redelivered or republished event sends one email.
+- **Retries:** temporary SMTP/DB errors → `notifications.email.retry` (TTL `LAF_RETRY_DELAY_MS`, then back to the
+  main queue), up to `LAF_MAX_RETRIES`; then, or on a permanent error, → `notifications.email.dlq`.
+
+## Design patterns
+- **State** for the item lifecycle — [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), `backend/app/modules/items/domain/states.py`.
+- **Transactional outbox** and **idempotent consumer** for events — [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
 
 ![Class diagram](docs/architecture/claim-flow-class-diagram.png)
 
 ## Architecture
-Layered **modular monolith**: a React web app, one FastAPI (Python) Backend API split into business modules, a background worker from the same codebase, PostgreSQL and S3-compatible photo storage.
+Layered **modular monolith** (one FastAPI API split into business modules) plus two small worker processes from
+the same codebase, PostgreSQL, RabbitMQ and MinIO (S3-compatible photo storage).
 
 ![Container diagram](docs/architecture/container-diagram.png)
 
 - Architecture overview: [`docs/architecture/architecture.md`](docs/architecture/architecture.md)
-- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md) (amended for Milestone 3), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md)
-- Diagram source (Graphviz): `docs/architecture/container-diagram.dot`
+- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md)
 
 ## Repository structure
 ```
+docker-compose.yml    whole system: postgres, rabbitmq, minio, mailpit, api, relay, notifier
 backend/
-  app/                FastAPI application (Python package)
-    modules/          one folder per business module
-      identity/  items/  lost_reports/  matching/
-      claims/  notifications/  reports/  audit/
-        api/ application/ domain/ infrastructure/
-    shared/           config, DB session, auth dependency
-    worker/           background job runner
-frontend/
-  src/ pages/ components/ api/
+  app/
+    modules/          one folder per business module (api / application / domain / infrastructure)
+      identity/       register, login, users
+      items/          found items, State pattern, photos (MinIO)
+      claims/         claims and handover
+      notifications/  event → email, inbox for idempotency, SMTP
+      audit/          audit log
+      lost_reports/  matching/  reports/      (planned)
+    shared/           config, DB session, JWT auth, events + outbox, RabbitMQ topology
+    worker/           relay.py (outbox → RabbitMQ), notifier.py (RabbitMQ → email)
+  scripts/demo_flow.py
+  tests/
+frontend/             React web app (planned)
 docs/
   architecture/       container diagram + overview
   adr/                architecture decision records
 ```
 
 ## Tech stack
-Python 3.11+ · FastAPI · SQLAlchemy 2 · SQLite (prototype) / PostgreSQL (target) · pytest · S3-compatible storage · React (frontend)
+Python 3.11 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 · RabbitMQ 3.13 (pika) · MinIO · JWT + bcrypt · Mailpit · Docker Compose · pytest
 
 ## Status
-Milestone 3 — working prototype of the claim flow (items, claims, audit, notifications modules).
-Not yet built: React web app, background worker, SSO adapter, photo storage, matching, reports.
+Implemented: items with UUIDs and photos, claims, audit, student ID + password auth, event-driven email notifications
+through RabbitMQ with outbox, retries, DLQ and idempotency, full Docker Compose setup.
+Not yet built: React web app, matching (FR4), 90-day flag job (FR6), reports (FR7), University SSO.

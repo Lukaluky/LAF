@@ -1,52 +1,78 @@
 """Notification consumer: reads events from RabbitMQ and sends emails.
 
     python -m app.worker.notifier
-"""
-import json
-import logging
-from typing import Protocol
 
-from app.modules.notifications.application.emails import build_email
-from app.modules.notifications.domain.email import Email
+Every message is acked only after its outcome is settled: sent, duplicate, moved to the retry
+queue (delayed redelivery) or moved to the dead-letter queue.
+"""
+import hashlib
+import logging
+import time
+
+import pika
+
+from app.modules.notifications.application.handler import NotificationHandler, Outcome
+from app.modules.notifications.infrastructure.inbox import SqlAlchemyInbox
 from app.modules.notifications.infrastructure.smtp_mailer import SmtpMailer
-from app.shared.broker import NOTIFICATIONS_QUEUE, connect, declare_topology
-from app.shared.config import Settings, get_settings
+from app.shared.broker import (DEAD_LETTER_QUEUE, NOTIFICATIONS_QUEUE, RETRY_QUEUE, connect,
+                               declare_topology)
+from app.shared.config import get_settings
+from app.shared.db import make_session_factory
 
 log = logging.getLogger("laf.notifier")
+ATTEMPT_HEADER = "x-attempt"
 
 
-class Mailer(Protocol):
-    def send(self, email: Email) -> None: ...
+def _forward(ch, queue: str, body: bytes, props, message_id: str, attempt: int, routing_key: str) -> None:
+    headers = dict(props.headers or {})
+    headers[ATTEMPT_HEADER] = attempt
+    headers.setdefault("x-original-routing-key", routing_key)
+    ch.basic_publish("", queue, body, pika.BasicProperties(
+        content_type=props.content_type, delivery_mode=2, message_id=message_id, headers=headers))
 
 
-def handle(body: bytes, mailer: Mailer, s: Settings) -> Email | None:
-    event = json.loads(body)
-    email = build_email(event["type"], event["payload"], s)
-    if email:
-        mailer.send(email)
-    return email
+def consume(handler: NotificationHandler, url: str, exchange: str, retry_delay_ms: int) -> None:
+    connection = connect(url)
+    ch = connection.channel()
+    declare_topology(ch, exchange, retry_delay_ms)
+    ch.confirm_delivery()
+    ch.basic_qos(prefetch_count=10)
+
+    def on_message(ch, method, props, body):
+        attempt = int((props.headers or {}).get(ATTEMPT_HEADER, 0))
+        message_id = props.message_id or hashlib.sha256(body).hexdigest()
+        try:
+            outcome = handler.handle(message_id, body, attempt)
+        except Exception:
+            log.exception("message %s: unexpected error", message_id)
+            outcome = Outcome.RETRY
+        if outcome is Outcome.RETRY:
+            _forward(ch, RETRY_QUEUE, body, props, message_id, attempt + 1, method.routing_key)
+        elif outcome is Outcome.DEAD:
+            _forward(ch, DEAD_LETTER_QUEUE, body, props, message_id, attempt, method.routing_key)
+        ch.basic_ack(method.delivery_tag)
+        log.info("message %s attempt %d: %s", message_id, attempt, outcome.value)
+
+    ch.basic_consume(NOTIFICATIONS_QUEUE, on_message)
+    log.info("notifier started")
+    try:
+        ch.start_consuming()
+    finally:
+        if connection.is_open:
+            connection.close()
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("pika").setLevel(logging.WARNING)
     s = get_settings()
-    mailer = SmtpMailer(s)
-    channel = connect(s.rabbitmq_url).channel()
-    declare_topology(channel, s.events_exchange)
-    channel.basic_qos(prefetch_count=10)
-
-    def on_message(ch, method, props, body):
+    handler = NotificationHandler(SqlAlchemyInbox(make_session_factory(s.database_url)), SmtpMailer(s), s)
+    while True:
         try:
-            email = handle(body, mailer, s)
-            log.info("%s -> %s", method.routing_key, email.to if email else "skipped")
-            ch.basic_ack(method.delivery_tag)
-        except Exception:
-            log.exception("message %s failed, moved to DLQ", props.message_id)
-            ch.basic_nack(method.delivery_tag, requeue=False)
-
-    channel.basic_consume(NOTIFICATIONS_QUEUE, on_message)
-    log.info("notifier started")
-    channel.start_consuming()
+            consume(handler, s.rabbitmq_url, s.events_exchange, s.retry_delay_ms)
+        except pika.exceptions.AMQPError as e:
+            log.warning("lost connection to RabbitMQ (%r), reconnecting", e)
+            time.sleep(3)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ def make_session_factory(database_url: str) -> sessionmaker[Session]:
     from app.modules.claims.infrastructure import tables as _c  # noqa: F401
     from app.modules.identity.infrastructure import tables as _u  # noqa: F401
     from app.modules.items.infrastructure import tables as _i  # noqa: F401
+    from app.modules.notifications.infrastructure import inbox as _n  # noqa: F401
     from app.shared import events as _e  # noqa: F401
 
     Base.metadata.create_all(engine)

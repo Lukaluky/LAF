@@ -14,6 +14,9 @@ class Settings(BaseSettings):
 
     rabbitmq_url: str = ""
     events_exchange: str = "laf.events"
+    relay_poll_seconds: float = 1.0
+    retry_delay_ms: int = 10_000
+    max_retries: int = 5
 
     s3_endpoint: str = ""
     s3_public_endpoint: str = ""

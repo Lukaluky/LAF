@@ -1,33 +1,54 @@
-"""Runs the whole user flow against a running API and prints every step.
+"""Runs the whole flow against a running stack and prints every step.
 
-    uvicorn app.main:app            # terminal 1
-    python scripts/demo_flow.py     # terminal 2
+    docker compose up -d --build
+    python backend/scripts/demo_flow.py [API_URL] [OWNER_STUDENT_ID]
+
+Then open Mailpit (http://localhost:8025) to see the emails sent through RabbitMQ.
 """
 import json
 import sys
+import time
 
 import httpx
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-FINDER = {"X-User-Id": "220107137"}                       # student who found the item
-OWNER = {"X-User-Id": "200107052"}                        # student who lost it
-STAFF = {"X-User-Id": "desk-library", "X-User-Role": "staff"}
+OWNER_ID = sys.argv[2] if len(sys.argv) > 2 else "220107143"
+FINDER_ID = "220107137"
+PASSWORD = "password123"
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c6360f8cfc0f01f0005000201e5273de30000000049454e44ae426082")
 
 
 def step(title: str, r: httpx.Response) -> dict:
     print(f"\n== {title}\n{r.request.method} {r.request.url.path} -> {r.status_code}")
-    print(json.dumps(r.json(), indent=2, ensure_ascii=False))
-    return r.json()
+    data = r.json()
+    print(json.dumps(data, indent=2, ensure_ascii=False)[:1500])
+    return data
 
 
-with httpx.Client(base_url=BASE) as c:
-    item = step("1. Finder reports a found item", c.post("/items", headers=FINDER, json={
-        "title": "Black backpack", "category": "bags", "location_found": "Library, 2nd floor",
-        "found_on": "2026-11-01", "private_details": "Blue notebook with initials A.K. inside"}))
-    step("2. Owner searches 'backpack' (private details hidden)", c.get("/items", params={"q": "backpack"}, headers=OWNER))
-    claim = step("3. Owner submits a claim", c.post(f"/items/{item['id']}/claims", headers=OWNER,
-                 json={"proof": "There is a blue notebook inside with my initials A.K."}))
-    step("4. Owner tries to approve own claim (denied)", c.post(f"/claims/{claim['id']}/approve", headers=OWNER))
-    step("5. Staff approves the claim and records handover", c.post(f"/claims/{claim['id']}/approve", headers=STAFF))
-    step("6. Item as seen by staff", c.get(f"/items/{item['id']}", headers=STAFF))
-    step("7. Audit log", c.get("/audit", headers=STAFF))
+def auth(c: httpx.Client, student_id: str, password: str = PASSWORD) -> dict:
+    r = c.post("/auth/login", json={"student_id": student_id, "password": password})
+    if r.status_code == 401 and student_id.isdigit():
+        r = c.post("/auth/register", json={"student_id": student_id, "full_name": f"Student {student_id}",
+                                           "password": password})
+    r.raise_for_status()
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+with httpx.Client(base_url=BASE, timeout=10) as c:
+    finder, owner, staff = auth(c, FINDER_ID), auth(c, OWNER_ID), auth(c, "staff", "staff12345")
+
+    item = step("1. Finder reports a student card with the owner's ID", c.post("/items", headers=finder, json={
+        "title": "Student card", "category": "documents", "location_found": "Block F, room 105",
+        "found_on": time.strftime("%Y-%m-%d"), "private_details": "Photo of a student with glasses",
+        "owner_student_id": OWNER_ID}))
+    step("2. Finder attaches a photo (stored in MinIO)", c.post(
+        f"/items/{item['id']}/photos", headers=finder, files={"file": ("card.png", PNG, "image/png")}))
+    step("3. Owner sees it under 'found for me'", c.get("/items/for-me", headers=owner))
+    claim = step("4. Owner submits a claim", c.post(f"/items/{item['id']}/claims", headers=owner,
+                 json={"proof": "It is my card, I wear glasses in the photo"}))
+    step("5. Owner tries to approve own claim (denied, audited)", c.post(f"/claims/{claim['id']}/approve", headers=owner))
+    step("6. Staff approves the claim", c.post(f"/claims/{claim['id']}/approve", headers=staff))
+    step("7. Audit log", c.get("/audit", headers=staff))
+
+print(f"\nEmails to {OWNER_ID}@stu.sdu.edu.kz and staff: http://localhost:8025")

@@ -5,11 +5,13 @@
 |---|---|---|
 | Web Application | React SPA (static files) | All screens in the browser. Calls the Backend API; holds no business rules. |
 | Backend API | FastAPI modular monolith (Python), REST/JSON | All business rules: items, lost reports, matching, claims, status changes, role checks, audit log, CSV reports. |
-| Background Worker | Python process, same codebase as the API | Runs queued and scheduled jobs: send notifications, compute matches, flag items after 90 days, anonymise closed cases after 12 months. |
-| Database | PostgreSQL | Users (name, email, role), items, lost reports, claims, statuses, audit log, job queue, full-text search index. |
-| Photo Storage | S3-compatible object storage | Item photos; the browser loads them through short-lived signed URLs issued by the API. |
+| Outbox relay | Python process, same codebase (`app.worker.relay`) | Publishes committed domain events from the `outbox` table to RabbitMQ. |
+| Notifier | Python process, same codebase (`app.worker.notifier`) | Consumes events from RabbitMQ and sends emails; retries, DLQ, idempotent by message id. |
+| Message Broker | RabbitMQ | Topic exchange `laf.events`, queues `notifications.email`, `.retry`, `.dlq` ([ADR-003](../adr/0003-rabbitmq-transactional-outbox.md)). |
+| Database | PostgreSQL | Users, items, photos metadata, claims, audit log, outbox, processed messages. |
+| Photo Storage | MinIO (S3-compatible) | Item photos; the browser loads them through short-lived presigned URLs issued by the API. |
 
-External systems: University SSO (login, role), Email Service (notifications), Campus Building Directory (building/room list).
+External systems: University SSO (planned; the prototype uses student ID + password with JWT), Email Service (notifications), Campus Building Directory (building/room list).
 
 ![Container diagram](container-diagram.png)
 
