@@ -24,6 +24,7 @@ def make_session_factory(database_url: str) -> sessionmaker[Session]:
     from app.modules.claims.infrastructure import tables as _c  # noqa: F401
     from app.modules.items.infrastructure import tables as _i  # noqa: F401
     from app.modules.notifications.infrastructure import tables as _n  # noqa: F401
+    from app.modules.reports.infrastructure import tables as _r  # noqa: F401
 
     Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)

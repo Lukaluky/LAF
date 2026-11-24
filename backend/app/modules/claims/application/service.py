@@ -6,18 +6,21 @@ from app.modules.audit.application.service import AuditService
 from app.modules.claims.application.ports import ClaimRepository
 from app.modules.claims.domain.claim import Claim, ClaimStatus
 from app.modules.items.application.service import ItemService
+from app.modules.items.domain.events import ItemReturned
 from app.modules.notifications.application.ports import Notifier
 from app.shared.auth import CurrentUser
+from app.shared.events import EventBus
 from app.shared.errors import NotFound, PermissionDenied
 
 
 class ClaimService:
     def __init__(self, claims: ClaimRepository, items: ItemService,
-                 audit: AuditService, notifier: Notifier) -> None:
+                 audit: AuditService, notifier: Notifier, events: EventBus | None = None) -> None:
         self._claims = claims
         self._items = items
         self._audit = audit
         self._notifier = notifier
+        self._events = events or EventBus()
 
     def submit(self, user: CurrentUser, item_id: int, proof: str) -> Claim:
         item = self._items.reserve_for_claim(item_id, user.id)  # AVAILABLE/FLAGGED -> CLAIM_PENDING
@@ -37,6 +40,9 @@ class ClaimService:
         self._audit.record(user.id, "approve_claim", f"claim:{claim_id}", "allowed")
         self._notifier.send(claim.claimant_id, "Your claim was approved",
                             f"Item #{item.id} '{item.title}' was handed over to you.")
+        # Publish only after the handover succeeded: the fact "item returned" is now true.
+        self._events.publish(ItemReturned(item_id=item.id, claim_id=claim.id,
+                                          owner_id=claim.claimant_id, category=item.category))
         return claim
 
     def reject(self, user: CurrentUser, claim_id: int, reason: str) -> Claim:
