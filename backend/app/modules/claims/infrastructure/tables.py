@@ -1,6 +1,7 @@
+import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.db import Base
@@ -9,9 +10,9 @@ from app.shared.db import Base
 class ClaimRow(Base):
     __tablename__ = "claims"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), index=True)
-    claimant_id: Mapped[str] = mapped_column(String(64))
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("items.id"), index=True)
+    claimant_id: Mapped[str] = mapped_column(String(64), index=True)
     proof: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), index=True)
     decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)

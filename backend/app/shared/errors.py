@@ -23,3 +23,7 @@ class PermissionDenied(DomainError):
     Raised only after the denied attempt was written to the audit log,
     so the request transaction must still be committed (see shared/db.py).
     """
+
+
+class InvalidCredentials(DomainError):
+    """Login failed (HTTP 401)."""

@@ -1,0 +1,13 @@
+from typing import Protocol
+
+from app.modules.identity.domain.user import User
+
+
+class UserRepository(Protocol):
+    def get(self, student_id: str) -> User | None: ...
+    def add(self, user: User) -> None: ...
+
+
+class PasswordHasher(Protocol):
+    def hash(self, password: str) -> str: ...
+    def verify(self, password: str, hashed: str) -> bool: ...

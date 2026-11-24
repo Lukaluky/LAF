@@ -4,6 +4,7 @@ import pytest
 from app.modules.claims.domain.claim import ClaimStatus
 from app.modules.items.domain.states import ItemStatus
 from app.shared.errors import BusinessRuleViolation, InvalidTransition, PermissionDenied
+from app.shared.events import ITEM_OWNER_IDENTIFIED
 from tests.conftest import FINDER, OTHER, OWNER, STAFF
 
 
@@ -22,7 +23,7 @@ def test_owner_claims_item_and_staff_approves_handover(world):
     assert approved.status is ClaimStatus.APPROVED and approved.decided_by == STAFF.id
     assert stored.status is ItemStatus.RETURNED
     assert stored.returned_to == OWNER.id and stored.returned_at is not None
-    assert [m.recipient_id for m in world.notifier.sent] == ["staff-desk", OWNER.id]
+    assert world.events.types == ["claim.submitted", "claim.approved"]
     assert stored not in world.items.search()  # returned items leave public search
 
 
@@ -69,3 +70,38 @@ def test_rejected_claim_makes_item_claimable_again(world):
     right = world.claims.submit(OWNER, item.id, "Blue notebook inside with my initials A.K.")
     world.claims.approve(STAFF, right.id)
     assert world.items.get(item.id).returned_to == OWNER.id
+
+
+# 4. Owner identified by student ID -> event for RabbitMQ
+def test_item_with_owner_student_id_publishes_event(world):
+    item = world.report_backpack(owner_student_id=OWNER.id)
+    [event] = world.events.events
+    assert event.type == ITEM_OWNER_IDENTIFIED
+    assert event.payload["owner_student_id"] == OWNER.id and event.payload["item_id"] == str(item.id)
+    assert [i.id for i in world.items.found_for(OWNER)] == [item.id]
+    assert world.items.found_for(OTHER) == []
+
+
+def test_item_without_owner_publishes_nothing(world):
+    world.report_backpack()
+    assert world.events.events == []
+
+
+def test_finder_cannot_name_themselves_as_owner(world):
+    with pytest.raises(BusinessRuleViolation):
+        world.report_backpack(owner_student_id=FINDER.id)
+
+
+# 5. Photos: only finder/staff, at most 3, only images
+def test_photo_rules(world):
+    item = world.report_backpack()
+    for _ in range(3):
+        world.items.add_photo(FINDER, item.id, b"img", "image/jpeg")
+    with pytest.raises(BusinessRuleViolation):
+        world.items.add_photo(FINDER, item.id, b"img", "image/jpeg")
+    with pytest.raises(PermissionDenied):
+        world.items.add_photo(OWNER, item.id, b"img", "image/jpeg")
+    with pytest.raises(BusinessRuleViolation):
+        world.items.add_photo(STAFF, item.id, b"x" * (5 * 1024 * 1024 + 1), "image/jpeg")
+    assert len(world.items.get(item.id).photos) == 3
+    assert [e.action for e in world.audit_repo.entries] == ["add_photo"]

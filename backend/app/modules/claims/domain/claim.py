@@ -1,6 +1,7 @@
 """Ownership claim entity (FR5)."""
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -16,14 +17,14 @@ class ClaimStatus(str, Enum):
 
 @dataclass
 class Claim:
-    item_id: int
+    item_id: uuid.UUID
     claimant_id: str
-    proof: str  # owner's description of private details, checked by staff at the desk
+    proof: str
     status: ClaimStatus = ClaimStatus.PENDING
     decided_by: str | None = None
     decided_at: datetime | None = None
     reject_reason: str | None = None
-    id: int | None = None
+    id: uuid.UUID = field(default_factory=uuid.uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def approve(self, staff_id: str) -> None:
@@ -36,7 +37,6 @@ class Claim:
         self.reject_reason = reason
 
     def _decide(self, staff_id: str) -> None:
-        # A claim has only one decision, so a simple guard is enough here (no State pattern).
         if self.status is not ClaimStatus.PENDING:
             raise InvalidTransition(f"Claim {self.id} is already {self.status.value}")
         self.decided_by = staff_id

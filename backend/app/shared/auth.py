@@ -1,19 +1,26 @@
-"""Current-user model and the single authentication dependency.
+"""Current user and the single authentication dependency (QA2).
 
-Prototype note: the real system validates a University SSO token (OIDC).
-In Milestone 3 the SSO adapter is stubbed: the user id and role come from
-the X-User-Id / X-User-Role headers. Every route still goes through this one
-dependency, so swapping in the SSO adapter later changes only this file.
+The token is a JWT issued by the identity module after a student ID + password login.
+Every route goes through get_current_user, so replacing it with University SSO later
+changes only this file.
 """
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 
-from fastapi import Header, HTTPException
+import jwt
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.shared.config import get_settings
+
+_ALGORITHM = "HS256"
+_bearer = HTTPBearer(auto_error=False)
 
 
 class Role(str, Enum):
-    OWNER = "owner"      # student/staff member who reports, searches and claims
-    STAFF = "staff"      # lost-and-found desk staff
+    STUDENT = "student"
+    STAFF = "staff"
     ADMIN = "admin"
 
 
@@ -27,10 +34,17 @@ class CurrentUser:
         return self.role in (Role.STAFF, Role.ADMIN)
 
 
-def get_current_user(
-    x_user_id: str | None = Header(default=None, description="Prototype stand-in for the SSO subject"),
-    x_user_role: Role = Header(default=Role.OWNER, description="owner | staff | admin"),
-) -> CurrentUser:
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Missing X-User-Id header (SSO stub)")
-    return CurrentUser(id=x_user_id, role=x_user_role)
+def issue_token(user: CurrentUser) -> str:
+    s = get_settings()
+    exp = datetime.now(timezone.utc) + timedelta(minutes=s.jwt_ttl_minutes)
+    return jwt.encode({"sub": user.id, "role": user.role.value, "exp": exp}, s.jwt_secret, _ALGORITHM)
+
+
+def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> CurrentUser:
+    if creds is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        claims = jwt.decode(creds.credentials, get_settings().jwt_secret, algorithms=[_ALGORITHM])
+        return CurrentUser(id=claims["sub"], role=Role(claims["role"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")

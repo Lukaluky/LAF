@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,14 +18,12 @@ class SqlAlchemyClaimRepository:
         self._s = session
 
     def add(self, claim: Claim) -> Claim:
-        row = ClaimRow(item_id=claim.item_id, claimant_id=claim.claimant_id, proof=claim.proof,
-                       status=claim.status.value, created_at=claim.created_at)
-        self._s.add(row)
+        self._s.add(ClaimRow(id=claim.id, item_id=claim.item_id, claimant_id=claim.claimant_id,
+                             proof=claim.proof, status=claim.status.value, created_at=claim.created_at))
         self._s.flush()
-        claim.id = row.id
         return claim
 
-    def get(self, claim_id: int) -> Claim | None:
+    def get(self, claim_id: uuid.UUID) -> Claim | None:
         row = self._s.get(ClaimRow, claim_id)
         return _to_domain(row) if row else None
 
@@ -35,8 +35,10 @@ class SqlAlchemyClaimRepository:
         row.reject_reason = claim.reject_reason
         self._s.flush()
 
-    def list(self, status: ClaimStatus | None = None) -> list[Claim]:
-        stmt = select(ClaimRow).order_by(ClaimRow.id)
+    def list(self, status: ClaimStatus | None = None, claimant_id: str | None = None) -> list[Claim]:
+        stmt = select(ClaimRow).order_by(ClaimRow.created_at.desc())
         if status:
             stmt = stmt.where(ClaimRow.status == status.value)
+        if claimant_id:
+            stmt = stmt.where(ClaimRow.claimant_id == claimant_id)
         return [_to_domain(r) for r in self._s.scalars(stmt)]

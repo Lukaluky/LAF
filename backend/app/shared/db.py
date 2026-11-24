@@ -13,17 +13,17 @@ class Base(DeclarativeBase):
 
 
 def make_session_factory(database_url: str) -> sessionmaker[Session]:
-    kwargs: dict = {}
+    kwargs: dict = {"pool_pre_ping": True}
     if database_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if database_url in ("sqlite://", "sqlite:///:memory:"):
-            kwargs["poolclass"] = StaticPool  # one shared in-memory DB for tests
+            kwargs["poolclass"] = StaticPool
     engine = create_engine(database_url, **kwargs)
-    # Import table definitions so create_all knows them.
     from app.modules.audit.infrastructure import tables as _a  # noqa: F401
     from app.modules.claims.infrastructure import tables as _c  # noqa: F401
+    from app.modules.identity.infrastructure import tables as _u  # noqa: F401
     from app.modules.items.infrastructure import tables as _i  # noqa: F401
-    from app.modules.notifications.infrastructure import tables as _n  # noqa: F401
+    from app.shared import events as _e  # noqa: F401
 
     Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
@@ -32,9 +32,8 @@ def make_session_factory(database_url: str) -> sessionmaker[Session]:
 def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
     """One transaction per request.
 
-    Committed on success AND on PermissionDenied: the audit row for a denied
-    attempt is written in the same transaction and must not be rolled back (QA2).
-    Any other error rolls everything back.
+    Committed on success and on PermissionDenied: the audit row for a denied attempt
+    is written in the same transaction and must survive (QA2).
     """
     session = factory()
     try:
