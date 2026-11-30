@@ -48,6 +48,9 @@ relay ── SELECT … SKIP LOCKED ──▶ laf.events (topic) ──▶ notif
                                                                notifications.email.dlq
 ```
 
+## Reasons
+Events must not be lost, and a request must not wait for or fail because of the mail server.
+
 ## Alternatives considered
 - **Keep the PostgreSQL job table (ADR-001).** Simplest option, but each new consumer (matching,
   reports, in-app notifications) would need its own polling and locking logic. Retries and dead
