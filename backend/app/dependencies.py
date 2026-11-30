@@ -15,6 +15,7 @@ from app.modules.identity.application.service import IdentityService
 from app.modules.identity.infrastructure.repositories import BcryptHasher, SqlAlchemyUserRepository
 from app.modules.items.application.service import ItemService
 from app.modules.items.infrastructure.sqlalchemy_repository import SqlAlchemyItemRepository
+from app.modules.reports.application.service import ReportService
 from app.shared.db import session_scope
 from app.shared.events import OutboxPublisher
 
@@ -41,3 +42,8 @@ def get_claim_service(session: Session = Depends(get_session),
 
 def get_identity_service(session: Session = Depends(get_session)) -> IdentityService:
     return IdentityService(SqlAlchemyUserRepository(session), BcryptHasher())
+
+
+def get_report_service(session: Session = Depends(get_session),
+                       items: ItemService = Depends(get_item_service)) -> ReportService:
+    return ReportService(items, AuditService(SqlAlchemyAuditRepository(session)))
