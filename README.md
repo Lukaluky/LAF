@@ -155,6 +155,6 @@ reports (FR7), University SSO.
 | Member | Contribution | Repository evidence |
 |---|---|---|
 | Bulatkan Lukman | Authentication, photos, UUIDs, RabbitMQ outbox and notifier, Docker Compose | `7b617fe`, `e9cc579`; Milestone 3 base `6be40f3` |
-| Sanzharyk Sayat | Match suggestions (Strategy pattern), matching and failure tests, Milestone 4 documentation | `2f79115`, `48714f2`, branch `feature/sanzharyk-match-suggestions` |
+| Sanzharyk Sayat | Match suggestions (Strategy pattern), matching and failure tests, Milestone 4 documentation | `2f79115`, `48714f2`, branch `feature/sanzharyk-match-suggestions`; earlier ItemReturned event work `25f0eb4` on `feature/item-returned-event` (not merged) |
 | Turuunbyek Nuralibyek | _to be filled in_ | _commit or pull-request link_ |
 | Issabek | _to be filled in_ | _commit or pull-request link_ |
