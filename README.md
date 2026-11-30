@@ -82,6 +82,8 @@ pytest -v          # no database server, broker, storage or email needed
 | POST | `/claims/{id}/approve` | staff | record handover → item `RETURNED` |
 | POST | `/claims/{id}/reject` | staff | reject → item back to `AVAILABLE` |
 | GET | `/audit` | staff | audit log (allowed and denied actions) |
+| GET | `/reports/monthly?year=&month=` | staff, admin | monthly statistics report (FR7) |
+| GET | `/reports/monthly/export?year=&month=&format=csv` | staff, admin | export monthly report as CSV or JSON (FR7) |
 
 All ids of items, claims and photos are UUIDs.
 
@@ -98,6 +100,7 @@ See [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
 ## Design patterns
 - **State** for the item lifecycle — [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), `backend/app/modules/items/domain/states.py`.
 - **Transactional outbox** and **idempotent consumer** for events — [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
+- **Template Method** for monthly reports and CSV/JSON export — [ADR-005](docs/adr/0005-template-method-monthly-reports.md), `backend/app/modules/reports/domain/report.py`.
 
 ![Class diagram](docs/architecture/claim-flow-class-diagram.png)
 
@@ -107,8 +110,8 @@ the same codebase, PostgreSQL, RabbitMQ and MinIO (S3-compatible photo storage).
 
 ![Container diagram](docs/architecture/container-diagram.png)
 
-- Architecture overview: [`docs/architecture/architecture.md`](docs/architecture/architecture.md)
-- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md)
+- Architecture overview: [`docs/architecture/architecture.md`](docs/architecture/architecture.md) · Reports component diagram: [`docs/architecture/reports-component-diagram.md`](docs/architecture/reports-component-diagram.md)
+- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md), [ADR-005](docs/adr/0005-template-method-monthly-reports.md)
 
 ## Repository structure
 ```
@@ -121,7 +124,8 @@ backend/
       claims/         claims and handover
       notifications/  event → email, inbox for idempotency, SMTP
       audit/          audit log
-      lost_reports/  matching/  reports/      (planned)
+      reports/        monthly statistics and CSV/JSON export (Template Method)
+      lost_reports/  matching/                (planned)
     shared/           config, DB session, JWT auth, events + outbox, RabbitMQ topology
     worker/           relay.py (outbox → RabbitMQ), notifier.py (RabbitMQ → email)
   scripts/demo_flow.py
@@ -136,6 +140,6 @@ docs/
 Python 3.11 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 · RabbitMQ 3.13 (pika) · MinIO · JWT + bcrypt · Mailpit · Docker Compose · pytest
 
 ## Status
-Implemented: items with UUIDs and photos, claims, audit, student ID + password auth, event-driven email notifications
+Implemented: items with UUIDs and photos, claims, audit, monthly reports and CSV export (FR7), student ID + password auth, event-driven email notifications
 through RabbitMQ with outbox, retries, DLQ and idempotency, full Docker Compose setup.
-Not yet built: React web app, matching (FR4), 90-day flag job (FR6), reports (FR7), University SSO.
+Not yet built: React web app, matching (FR4), 90-day flag job (FR6), University SSO.
