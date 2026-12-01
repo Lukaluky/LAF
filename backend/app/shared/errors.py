@@ -27,3 +27,7 @@ class PermissionDenied(DomainError):
 
 class InvalidCredentials(DomainError):
     """Login failed (HTTP 401)."""
+
+
+class TooManyAttempts(DomainError):
+    """Too many failed logins from this client for this account (HTTP 429)."""
