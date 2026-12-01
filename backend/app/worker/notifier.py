@@ -10,6 +10,7 @@ import logging
 import time
 
 import pika
+from prometheus_client import start_http_server
 
 from app.modules.notifications.application.handler import NotificationHandler, Outcome
 from app.modules.notifications.infrastructure.inbox import SqlAlchemyInbox
@@ -18,6 +19,7 @@ from app.shared.broker import (DEAD_LETTER_QUEUE, NOTIFICATIONS_QUEUE, RETRY_QUE
                                declare_topology)
 from app.shared.config import get_settings
 from app.shared.db import make_session_factory
+from app.shared.observability import NOTIFICATIONS, configure_logging
 
 log = logging.getLogger("laf.notifier")
 ATTEMPT_HEADER = "x-attempt"
@@ -51,6 +53,7 @@ def consume(handler: NotificationHandler, url: str, exchange: str, retry_delay_m
         elif outcome is Outcome.DEAD:
             _forward(ch, DEAD_LETTER_QUEUE, body, props, message_id, attempt, method.routing_key)
         ch.basic_ack(method.delivery_tag)
+        NOTIFICATIONS.labels(outcome.value).inc()
         log.info("message %s attempt %d: %s", message_id, attempt, outcome.value)
 
     ch.basic_consume(NOTIFICATIONS_QUEUE, on_message)
@@ -63,9 +66,9 @@ def consume(handler: NotificationHandler, url: str, exchange: str, retry_delay_m
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logging.getLogger("pika").setLevel(logging.WARNING)
     s = get_settings()
+    configure_logging("notifier", s.log_level)
+    start_http_server(s.metrics_port)
     handler = NotificationHandler(SqlAlchemyInbox(make_session_factory(s.database_url)), SmtpMailer(s), s)
     while True:
         try:

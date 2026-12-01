@@ -12,6 +12,7 @@ from sqlalchemy import JSON, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.shared.db import Base
+from app.shared.observability import EVENTS_WRITTEN
 
 ITEM_OWNER_IDENTIFIED = "item.owner_identified"
 CLAIM_SUBMITTED = "claim.submitted"
@@ -41,6 +42,7 @@ class OutboxPublisher:
     def publish(self, event_type: str, payload: dict[str, Any]) -> None:
         self._s.add(OutboxRow(event_type=event_type, payload=payload,
                               created_at=datetime.now(timezone.utc)))
+        EVENTS_WRITTEN.labels(event_type).inc()
 
 
 @dataclass
