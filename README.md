@@ -72,6 +72,7 @@ pytest -v          # no database server, broker, storage or email needed
 | GET | `/auth/me` | user | profile and notification email |
 | POST | `/items` | user | report a found item, optional `owner_student_id` (FR1) |
 | POST | `/items/{id}/photos` | finder, staff | upload a photo to MinIO (JPEG/PNG/WebP, ≤ 5 MB, ≤ 3) |
+| GET | `/matches?category=&location=&keywords=&lost_on=` | user | up to 5 suggested items, public fields only (FR4) |
 | GET | `/items?q=` | user | search; private fields only for finder and staff (FR3, QA2) |
 | GET | `/items/for-me` | user | items registered with my student ID |
 | GET | `/items/reported` | user | items I reported |
@@ -97,6 +98,7 @@ See [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
 
 ## Design patterns
 - **State** for the item lifecycle — [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), `backend/app/modules/items/domain/states.py`.
+- **Strategy** for match scoring — [ADR-004](docs/adr/0004-strategy-pattern-matching.md), `backend/app/modules/matching/domain/strategies.py`.
 - **Transactional outbox** and **idempotent consumer** for events — [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
 
 ![Class diagram](docs/architecture/claim-flow-class-diagram.png)
@@ -105,10 +107,11 @@ See [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md).
 Layered **modular monolith** (one FastAPI API split into business modules) plus two small worker processes from
 the same codebase, PostgreSQL, RabbitMQ and MinIO (S3-compatible photo storage).
 
-![Container diagram](docs/architecture/container-diagram.png)
+Diagrams: [container](docs/architecture/container-diagram.md) · [component](docs/architecture/component-diagram.md) · [deployment](docs/architecture/deployment-diagram.md)
 
 - Architecture overview: [`docs/architecture/architecture.md`](docs/architecture/architecture.md)
-- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md)
+- Decisions: [ADR-001](docs/adr/0001-layered-modular-monolith.md), [ADR-002](docs/adr/0002-state-pattern-item-lifecycle.md), [ADR-003](docs/adr/0003-rabbitmq-transactional-outbox.md), [ADR-004](docs/adr/0004-strategy-pattern-matching.md)
+- [Deployment](docs/deployment.md) · [Security](docs/security.md) · [Observability](docs/observability.md)
 
 ## Repository structure
 ```
@@ -121,7 +124,8 @@ backend/
       claims/         claims and handover
       notifications/  event → email, inbox for idempotency, SMTP
       audit/          audit log
-      lost_reports/  matching/  reports/      (planned)
+      matching/       match suggestions (Strategy pattern)
+      lost_reports/  reports/                 (planned)
     shared/           config, DB session, JWT auth, events + outbox, RabbitMQ topology
     worker/           relay.py (outbox → RabbitMQ), notifier.py (RabbitMQ → email)
   scripts/demo_flow.py
@@ -138,4 +142,19 @@ Python 3.11 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 · RabbitMQ 3.13 (pika) 
 ## Status
 Implemented: items with UUIDs and photos, claims, audit, student ID + password auth, event-driven email notifications
 through RabbitMQ with outbox, retries, DLQ and idempotency, full Docker Compose setup.
-Not yet built: React web app, matching (FR4), 90-day flag job (FR6), reports (FR7), University SSO.
+Match suggestions are available on request.
+Not yet built: React web app, stored lost reports and match notifications (rest of FR4), 90-day flag job (FR6),
+reports (FR7), University SSO.
+
+## Known limitations
+- The student ID is not verified, so someone can register with another student's ID.
+- Two claims for the same item sent at exactly the same moment are not protected by a row lock.
+- Development default passwords are in the repository and must be overridden outside local use.
+
+## Team contributions
+| Member | Contribution | Repository evidence |
+|---|---|---|
+| Bulatkan Lukman | Authentication, photos, UUIDs, RabbitMQ outbox and notifier, Docker Compose | `7b617fe`, `e9cc579`; Milestone 3 base `6be40f3` |
+| Sanzharyk Sayat | Match suggestions (Strategy pattern), matching and failure tests, Milestone 4 documentation | `2f79115`, `48714f2`, branch `feature/sanzharyk-match-suggestions`; earlier ItemReturned event work `25f0eb4` on `feature/item-returned-event` (not merged) |
+| Turuunbyek Nuralibyek | _to be filled in_ | _commit or pull-request link_ |
+| Issabek | _to be filled in_ | _commit or pull-request link_ |
