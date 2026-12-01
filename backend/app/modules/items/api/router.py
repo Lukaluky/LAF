@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 
 from app.dependencies import get_item_service
 from app.modules.items.api.schemas import ItemPublicOut, ItemStaffOut, PhotoOut, ReportFoundItemIn
@@ -24,9 +24,10 @@ def report_found_item(body: ReportFoundItemIn, user: CurrentUser = Depends(get_c
 
 
 @router.get("", response_model=list[ItemOut], summary="Search found items (FR3)")
-def search_items(q: str | None = None, user: CurrentUser = Depends(get_current_user),
+def search_items(q: str | None = Query(None, max_length=100), limit: int = Query(50, ge=1, le=100),
+                 offset: int = Query(0, ge=0), user: CurrentUser = Depends(get_current_user),
                  items: ItemService = Depends(get_item_service)):
-    return [_view(i, user, items) for i in items.search(q)]
+    return [_view(i, user, items) for i in items.search(q, limit, offset)]
 
 
 @router.get("/for-me", response_model=list[ItemOut], summary="Items found with my student ID")

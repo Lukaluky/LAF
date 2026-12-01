@@ -45,8 +45,8 @@ def get_matching_service(items: ItemService = Depends(get_item_service)) -> Matc
     return MatchingService(items)
 
 
-def get_identity_service(session: Session = Depends(get_session)) -> IdentityService:
-    return IdentityService(SqlAlchemyUserRepository(session), BcryptHasher())
+def get_identity_service(request: Request, session: Session = Depends(get_session)) -> IdentityService:
+    return IdentityService(SqlAlchemyUserRepository(session), BcryptHasher(), request.app.state.login_throttle)
 
 
 def get_report_service(session: Session = Depends(get_session),

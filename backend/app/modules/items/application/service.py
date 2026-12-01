@@ -6,7 +6,7 @@ from datetime import date
 from app.modules.audit.application.service import AuditService
 from app.modules.items.application.ports import ItemRepository, PhotoStorage
 from app.modules.items.domain.item import (MAX_PHOTO_BYTES, MAX_PHOTOS, PHOTO_TYPES, Item,
-                                           Photo)
+                                           Photo, detect_photo_type)
 from app.shared.auth import CurrentUser
 from app.shared.errors import BusinessRuleViolation, NotFound, PermissionDenied
 from app.shared.events import ITEM_OWNER_IDENTIFIED, EventPublisher
@@ -58,8 +58,8 @@ class ItemService:
         if not item.can_manage(user.id, user.is_staff):
             self._audit.record(user.id, "add_photo", f"item:{item_id}", "denied")
             raise PermissionDenied("Only the finder or staff can add photos")
-        if content_type not in PHOTO_TYPES:
-            raise BusinessRuleViolation("Only JPEG, PNG or WebP photos are allowed")
+        if content_type not in PHOTO_TYPES or detect_photo_type(data) != content_type:
+            raise BusinessRuleViolation("Only real JPEG, PNG or WebP photos are allowed")
         if len(data) > MAX_PHOTO_BYTES:
             raise BusinessRuleViolation("A photo must be at most 5 MB")
         if len(item.photos) >= MAX_PHOTOS:
@@ -76,14 +76,14 @@ class ItemService:
     def photo_urls(self, item: Item) -> list[str]:
         return [self.photo_url(p) for p in item.photos]
 
-    def get(self, item_id: uuid.UUID) -> Item:
-        item = self._repo.get(item_id)
+    def get(self, item_id: uuid.UUID, for_update: bool = False) -> Item:
+        item = self._repo.get(item_id, for_update=for_update)
         if item is None:
             raise NotFound(f"Item {item_id} not found")
         return item
 
-    def search(self, query: str | None = None) -> list[Item]:
-        return self._repo.list_public(query)
+    def search(self, query: str | None = None, limit: int | None = None, offset: int = 0) -> list[Item]:
+        return self._repo.list_public(query, limit=limit, offset=offset)
 
     def found_for(self, user: CurrentUser) -> list[Item]:
         return self._repo.list_public(owner_student_id=user.id)
@@ -95,7 +95,7 @@ class ItemService:
         return self._repo.list_all()
 
     def reserve_for_claim(self, item_id: uuid.UUID, claimant_id: str) -> Item:
-        item = self.get(item_id)
+        item = self.get(item_id, for_update=True)
         if item.finder_id == claimant_id:
             raise BusinessRuleViolation("The finder cannot claim the item they reported")
         item.submit_claim()
@@ -103,19 +103,19 @@ class ItemService:
         return item
 
     def complete_handover(self, item_id: uuid.UUID, owner_id: str) -> Item:
-        item = self.get(item_id)
+        item = self.get(item_id, for_update=True)
         item.approve_claim(owner_id)
         self._repo.save(item)
         return item
 
     def release_claim(self, item_id: uuid.UUID) -> Item:
-        item = self.get(item_id)
+        item = self.get(item_id, for_update=True)
         item.reject_claim()
         self._repo.save(item)
         return item
 
     def flag_unclaimed(self, item_id: uuid.UUID) -> Item:
-        item = self.get(item_id)
+        item = self.get(item_id, for_update=True)
         item.flag_unclaimed()
         self._repo.save(item)
         return item

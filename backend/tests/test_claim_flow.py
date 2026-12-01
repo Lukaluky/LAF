@@ -94,14 +94,22 @@ def test_finder_cannot_name_themselves_as_owner(world):
 
 # 5. Photos: only finder/staff, at most 3, only images
 def test_photo_rules(world):
+    jpeg = b"\xff\xd8\xff\xe0" + b"0" * 64
     item = world.report_backpack()
     for _ in range(3):
-        world.items.add_photo(FINDER, item.id, b"img", "image/jpeg")
+        world.items.add_photo(FINDER, item.id, jpeg, "image/jpeg")
     with pytest.raises(BusinessRuleViolation):
-        world.items.add_photo(FINDER, item.id, b"img", "image/jpeg")
+        world.items.add_photo(FINDER, item.id, jpeg, "image/jpeg")
     with pytest.raises(PermissionDenied):
-        world.items.add_photo(OWNER, item.id, b"img", "image/jpeg")
+        world.items.add_photo(OWNER, item.id, jpeg, "image/jpeg")
     with pytest.raises(BusinessRuleViolation):
-        world.items.add_photo(STAFF, item.id, b"x" * (5 * 1024 * 1024 + 1), "image/jpeg")
+        world.items.add_photo(STAFF, item.id, jpeg + b"x" * (5 * 1024 * 1024), "image/jpeg")
     assert len(world.items.get(item.id).photos) == 3
     assert [e.action for e in world.audit_repo.entries] == ["add_photo"]
+
+
+def test_file_renamed_to_jpeg_is_rejected(world):
+    item = world.report_backpack()
+    with pytest.raises(BusinessRuleViolation):
+        world.items.add_photo(FINDER, item.id, b"MZ\x90\x00 not an image", "image/jpeg")
+    assert world.items.get(item.id).photos == []

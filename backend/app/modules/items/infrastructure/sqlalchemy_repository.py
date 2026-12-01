@@ -36,8 +36,8 @@ class SqlAlchemyItemRepository:
         self._s.flush()
         return item
 
-    def get(self, item_id: uuid.UUID) -> Item | None:
-        row = self._s.get(ItemRow, item_id)
+    def get(self, item_id: uuid.UUID, for_update: bool = False) -> Item | None:
+        row = self._s.get(ItemRow, item_id, with_for_update=for_update, populate_existing=for_update)
         return _to_domain(row) if row else None
 
     def save(self, item: Item) -> None:
@@ -54,7 +54,8 @@ class SqlAlchemyItemRepository:
         self._s.flush()
         self._s.expire(self._s.get(ItemRow, item_id), ["photos"])
 
-    def list_public(self, query: str | None = None, owner_student_id: str | None = None) -> list[Item]:
+    def list_public(self, query: str | None = None, owner_student_id: str | None = None,
+                    limit: int | None = None, offset: int = 0) -> list[Item]:
         stmt = select(ItemRow).where(ItemRow.status.in_(_PUBLIC)).order_by(ItemRow.created_at.desc())
         if query:
             like = f"%{query.lower()}%"
@@ -62,6 +63,7 @@ class SqlAlchemyItemRepository:
                                   ItemRow.location_found.ilike(like)))
         if owner_student_id:
             stmt = stmt.where(ItemRow.owner_student_id == owner_student_id)
+        stmt = stmt.offset(offset).limit(limit)
         return [_to_domain(r) for r in self._s.scalars(stmt)]
 
     def list_by_finder(self, finder_id: str) -> list[Item]:
