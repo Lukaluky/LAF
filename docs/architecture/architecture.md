@@ -13,7 +13,7 @@
 
 External systems: University SSO (planned; the prototype uses student ID + password with JWT), Email Service (notifications), Campus Building Directory (building/room list).
 
-![Container diagram](container-diagram.png)
+Diagrams: [container](container-diagram.md) · [component](component-diagram.md) · [deployment](deployment-diagram.md)
 
 ## Selected architecture: layered modular monolith
 The backend is one deployable application divided into business modules. Each module has the layers `api → application → domain`, and `infrastructure` implements repositories and external adapters. Modules talk to each other only through public application services. See [ADR-001](../adr/0001-layered-modular-monolith.md).
@@ -27,3 +27,16 @@ The requirements share one data model (items ↔ reports ↔ claims ↔ statuses
 
 ### Alternative considered: microservices
 Rejected mainly because of C3: several services, databases and a message broker cannot be run and maintained by four students on free hosting within one semester, and they would make authorization and audit logging distributed and harder to verify for QA2.
+
+## Changes since Milestone 3
+| What changed | Why | Driven by |
+|---|---|---|
+| RabbitMQ, transactional outbox, relay and notifier replace the unsent notification table | Send email without losing events or blocking requests ([ADR-003](../adr/0003-rabbitmq-transactional-outbox.md)) | FR4, FR5; mail server failure |
+| Student ID + password with JWT replaces the `X-User-*` header stub | Headers let any caller claim any identity or role | QA2 |
+| UUIDs for items, claims and photos | Identifiers cannot be guessed one after another | QA2 |
+| MinIO photo storage with presigned URLs | Photos were designed but not built | FR1 |
+| Docker Compose for the whole system | One reproducible start command | C3, deployment readiness |
+| `matching` module with Strategy pattern, `GET /matches` | Owners need suggested items ([ADR-004](../adr/0004-strategy-pattern-matching.md)) | FR4 |
+
+Sections above describe the target design. Lost reports, status management beyond claims, CSV reports,
+the React application, full-text search and the Building Directory are not implemented yet.

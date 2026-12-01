@@ -65,10 +65,12 @@ def create_app(database_url: str | None = None, photo_storage: PhotoStorage | No
     from app.modules.identity.api.router import router as identity_router
     from app.modules.items.api.router import router as items_router
     from app.modules.reports.api.router import router as reports_router
+    from app.modules.matching.api.router import router as matching_router
 
     app.include_router(identity_router)
     app.include_router(items_router)
     app.include_router(claims_router)
+    app.include_router(matching_router)
     app.include_router(audit_router)
     app.include_router(reports_router)
 

@@ -31,6 +31,7 @@ class ItemState:
 
     status: ItemStatus
     publicly_listed: bool = True  # shown in public search
+    claimable: bool = False  # a new claim may be submitted
 
     def submit_claim(self, item: Item) -> None:
         self._deny("submit a claim for")
@@ -50,6 +51,7 @@ class ItemState:
 
 class AvailableState(ItemState):
     status = ItemStatus.AVAILABLE
+    claimable = True
 
     def submit_claim(self, item: Item) -> None:
         item.change_status(ItemStatus.CLAIM_PENDING)
@@ -73,6 +75,7 @@ class FlaggedState(ItemState):
     """Unclaimed for 90 days (FR6). The owner can still claim it before disposal."""
 
     status = ItemStatus.FLAGGED
+    claimable = True
 
     def submit_claim(self, item: Item) -> None:
         item.change_status(ItemStatus.CLAIM_PENDING)
