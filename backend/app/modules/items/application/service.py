@@ -91,6 +91,9 @@ class ItemService:
     def reported_by(self, user: CurrentUser) -> list[Item]:
         return self._repo.list_by_finder(user.id)
 
+    def list_all(self) -> list[Item]:
+        return self._repo.list_all()
+
     def reserve_for_claim(self, item_id: uuid.UUID, claimant_id: str) -> Item:
         item = self.get(item_id)
         if item.finder_id == claimant_id:

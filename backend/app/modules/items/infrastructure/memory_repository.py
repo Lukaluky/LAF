@@ -36,3 +36,6 @@ class InMemoryItemRepository:
 
     def list_by_finder(self, finder_id: str) -> list[Item]:
         return [copy.deepcopy(i) for i in self._rows.values() if i.finder_id == finder_id]
+
+    def list_all(self) -> list[Item]:
+        return [copy.deepcopy(i) for i in sorted(self._rows.values(), key=lambda i: i.created_at, reverse=True)]

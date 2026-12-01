@@ -67,3 +67,7 @@ class SqlAlchemyItemRepository:
     def list_by_finder(self, finder_id: str) -> list[Item]:
         stmt = select(ItemRow).where(ItemRow.finder_id == finder_id).order_by(ItemRow.created_at.desc())
         return [_to_domain(r) for r in self._s.scalars(stmt)]
+
+    def list_all(self) -> list[Item]:
+        stmt = select(ItemRow).order_by(ItemRow.created_at.desc())
+        return [_to_domain(r) for r in self._s.scalars(stmt)]
