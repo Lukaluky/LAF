@@ -12,13 +12,7 @@ class Base(DeclarativeBase):
     pass
 
 
-def make_session_factory(database_url: str) -> sessionmaker[Session]:
-    kwargs: dict = {"pool_pre_ping": True}
-    if database_url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
-        if database_url in ("sqlite://", "sqlite:///:memory:"):
-            kwargs["poolclass"] = StaticPool
-    engine = create_engine(database_url, **kwargs)
+def load_models() -> None:
     from app.modules.audit.infrastructure import tables as _a  # noqa: F401
     from app.modules.claims.infrastructure import tables as _c  # noqa: F401
     from app.modules.identity.infrastructure import tables as _u  # noqa: F401
@@ -26,7 +20,21 @@ def make_session_factory(database_url: str) -> sessionmaker[Session]:
     from app.modules.notifications.infrastructure import inbox as _n  # noqa: F401
     from app.shared import events as _e  # noqa: F401
 
-    Base.metadata.create_all(engine)
+
+def make_session_factory(database_url: str, create_schema: bool | None = None) -> sessionmaker[Session]:
+    """SQLite (tests, quick local run) gets tables from create_all; PostgreSQL is migrated by Alembic."""
+    kwargs: dict = {"pool_pre_ping": True}
+    is_sqlite = database_url.startswith("sqlite")
+    if is_sqlite:
+        kwargs["connect_args"] = {"check_same_thread": False}
+        if database_url in ("sqlite://", "sqlite:///:memory:"):
+            kwargs["poolclass"] = StaticPool
+    else:
+        kwargs.update(pool_size=10, max_overflow=10)
+    engine = create_engine(database_url, **kwargs)
+    load_models()
+    if is_sqlite if create_schema is None else create_schema:
+        Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
