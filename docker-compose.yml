@@ -1,13 +1,17 @@
+name: laf
+
 x-backend-env: &backend-env
-  LAF_DATABASE_URL: postgresql+psycopg://laf:laf@postgres:5432/laf
-  LAF_RABBITMQ_URL: amqp://laf:laf@rabbitmq:5672/%2F
-  LAF_JWT_SECRET: ${LAF_JWT_SECRET:-dev-secret-change-me-0123456789abcdef}
+  LAF_ENVIRONMENT: ${LAF_ENVIRONMENT:-development}
+  LAF_LOG_LEVEL: ${LAF_LOG_LEVEL:-INFO}
+  LAF_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-laf}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-laf}
+  LAF_RABBITMQ_URL: amqp://${RABBITMQ_USER:-laf}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
+  LAF_JWT_SECRET: ${LAF_JWT_SECRET:?set LAF_JWT_SECRET in .env}
   LAF_STAFF_ID: ${LAF_STAFF_ID:-staff}
-  LAF_STAFF_PASSWORD: ${LAF_STAFF_PASSWORD:-staff12345}
+  LAF_STAFF_PASSWORD: ${LAF_STAFF_PASSWORD:?set LAF_STAFF_PASSWORD in .env}
   LAF_S3_ENDPOINT: http://minio:9000
   LAF_S3_PUBLIC_ENDPOINT: ${LAF_S3_PUBLIC_ENDPOINT:-http://localhost:9000}
   LAF_S3_ACCESS_KEY: ${MINIO_USER:-laf-minio}
-  LAF_S3_SECRET_KEY: ${MINIO_PASSWORD:-laf-minio-secret}
+  LAF_S3_SECRET_KEY: ${MINIO_PASSWORD:?set MINIO_PASSWORD in .env}
   LAF_SMTP_HOST: ${LAF_SMTP_HOST:-mailpit}
   LAF_SMTP_PORT: ${LAF_SMTP_PORT:-1025}
   LAF_SMTP_USER: ${LAF_SMTP_USER:-}
@@ -15,82 +19,100 @@ x-backend-env: &backend-env
   LAF_SMTP_STARTTLS: ${LAF_SMTP_STARTTLS:-false}
   LAF_MAIL_FROM: ${LAF_MAIL_FROM:-FoundIt <noreply@foundit.local>}
   LAF_STAFF_EMAIL: ${LAF_STAFF_EMAIL:-lost-and-found@sdu.edu.kz}
-  LAF_PUBLIC_URL: ${LAF_PUBLIC_URL:-http://localhost:8000}
+  LAF_PUBLIC_URL: ${LAF_PUBLIC_URL:-http://localhost:8080}
   LAF_RETRY_DELAY_MS: ${LAF_RETRY_DELAY_MS:-10000}
   LAF_MAX_RETRIES: ${LAF_MAX_RETRIES:-5}
 
+x-worker: &worker
+  build: ./backend
+  image: laf-backend:latest
+  environment: *backend-env
+  restart: unless-stopped
+  depends_on:
+    api: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
 services:
+  frontend:
+    build: ./frontend
+    ports: ["8080:80"]
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    build: ./backend
+    image: laf-backend:latest
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+    environment: *backend-env
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 5s
+      retries: 30
+
+  relay:
+    <<: *worker
+    command: ["python", "-m", "app.worker.relay"]
+
+  notifier:
+    <<: *worker
+    command: ["python", "-m", "app.worker.notifier"]
+
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: laf
-      POSTGRES_PASSWORD: laf
-      POSTGRES_DB: laf
+      POSTGRES_USER: ${POSTGRES_USER:-laf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-laf}
     volumes: [pgdata:/var/lib/postgresql/data]
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5433:5432"]
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U laf -d laf"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
       retries: 20
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     environment:
-      RABBITMQ_DEFAULT_USER: laf
-      RABBITMQ_DEFAULT_PASS: laf
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-laf}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
     volumes: [rabbitdata:/var/lib/rabbitmq]
-    ports: ["5672:5672", "15672:15672"]
+    ports: ["127.0.0.1:15672:15672"]
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       retries: 20
 
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+    # MinIO no longer publishes public images; Chainguard's free build of the same server, pinned by digest.
+    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_USER:-laf-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-laf-minio-secret}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?set MINIO_PASSWORD in .env}
     volumes: [miniodata:/data]
-    ports: ["9000:9000", "9001:9001"]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 3s
-      retries: 20
+    ports: ["9000:9000", "127.0.0.1:9001:9001"]
+    restart: unless-stopped
 
   mailpit:
-    image: axllent/mailpit:latest
-    ports: ["8025:8025", "1025:1025"]
-
-  api:
-    build: ./backend
-    environment: *backend-env
-    ports: ["8000:8000"]
-    depends_on:
-      postgres: { condition: service_healthy }
-      minio: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 3s
-      retries: 30
-
-  relay:
-    build: ./backend
-    command: ["python", "-m", "app.worker.relay"]
-    environment: *backend-env
+    image: axllent/mailpit:v1.29.2
+    ports: ["127.0.0.1:8025:8025"]
     restart: unless-stopped
-    depends_on:
-      api: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
 
-  notifier:
-    build: ./backend
-    command: ["python", "-m", "app.worker.notifier"]
-    environment: *backend-env
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+    ports: ["127.0.0.1:9090:9090"]
     restart: unless-stopped
-    depends_on:
-      api: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+    depends_on: [api, relay, notifier, rabbitmq]
 
 volumes:
   pgdata:
