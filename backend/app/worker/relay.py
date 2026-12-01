@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from typing import Protocol
 
 import pika
-from sqlalchemy import select
+from prometheus_client import start_http_server
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,6 +22,7 @@ from app.shared.broker import connect, declare_topology
 from app.shared.config import get_settings
 from app.shared.db import make_session_factory
 from app.shared.events import OutboxRow
+from app.shared.observability import EVENTS_PUBLISHED, OUTBOX_BACKLOG, configure_logging
 
 log = logging.getLogger("laf.relay")
 
@@ -61,7 +63,10 @@ def relay_once(factory: sessionmaker[Session], publisher: Publisher, batch: int 
             body = json.dumps({"id": row.id, "type": row.event_type, "payload": row.payload}).encode()
             publisher.publish(row.event_type, body, f"outbox-{row.id}")
             row.published_at = datetime.now(timezone.utc)
+            EVENTS_PUBLISHED.labels(row.event_type).inc()
             log.info("published outbox-%d %s", row.id, row.event_type)
+        OUTBOX_BACKLOG.set(session.scalar(
+            select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))))
         return len(rows)
 
 
@@ -76,9 +81,9 @@ def run(factory: sessionmaker[Session], publisher: RabbitPublisher, poll_seconds
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    logging.getLogger("pika").setLevel(logging.WARNING)
     s = get_settings()
+    configure_logging("relay", s.log_level)
+    start_http_server(s.metrics_port)
     factory = make_session_factory(s.database_url)
     while True:
         publisher = RabbitPublisher(s.rabbitmq_url, s.events_exchange, s.retry_delay_ms)
