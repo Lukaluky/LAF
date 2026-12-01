@@ -55,9 +55,16 @@ docker compose up -d --build --wait  # builds and starts 9 containers; the datab
 | http://localhost:15672 | RabbitMQ management |
 | http://localhost:9090 | Prometheus (metrics, alerts) |
 
-Check the whole running system end to end (web server → API → PostgreSQL, MinIO, RabbitMQ → email):
+Fill the database with demo data (12 students, 20 items with photos, 10 claims; safe to run twice):
 ```bash
 pip install httpx
+python backend/scripts/seed_demo_data.py
+```
+Demo accounts: students `220107143`, `220107137`, `200107052`, `230107061`, `220107101` … `220107108`, password
+`password123`; staff: `LAF_STAFF_ID` / `LAF_STAFF_PASSWORD` from `.env`.
+
+Check the whole running system end to end (web server → API → PostgreSQL, MinIO, RabbitMQ → email):
+```bash
 python backend/scripts/demo_flow.py
 ```
 
@@ -67,12 +74,12 @@ cd backend
 pip install -r requirements.txt
 pytest
 ```
-Result: **78 passed, 4 skipped** (the 4 PostgreSQL integration tests run when the database is available):
+Result: **79 passed, 4 skipped** (the 4 PostgreSQL integration tests run when the database is available):
 ```bash
 # with docker compose running; PowerShell: $env:LAF_TEST_DATABASE_URL="..."; pytest
 LAF_TEST_DATABASE_URL="postgresql+psycopg://laf:<POSTGRES_PASSWORD>@127.0.0.1:5433/laf_test" pytest
 ```
-Result: **82 passed**. What each test protects: [docs/testing.md](docs/testing.md).
+Result: **83 passed**. What each test protects: [docs/testing.md](docs/testing.md).
 
 ## Documentation
 | Topic | Link |
@@ -145,7 +152,7 @@ backend/
     shared/             config, DB session, JWT auth, events + outbox, RabbitMQ topology, observability
     worker/             relay.py (outbox → RabbitMQ), notifier.py (RabbitMQ → email)
   migrations/           Alembic migrations
-  scripts/demo_flow.py  end-to-end check of the running system
+  scripts/             seed_demo_data.py (demo data), demo_flow.py (end-to-end check)
   tests/                unit, API and integration/ (PostgreSQL) tests
 docs/
   architecture/         architecture overview, container, component, deployment diagrams

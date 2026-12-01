@@ -4,16 +4,16 @@
 ```bash
 cd backend
 pip install -r requirements.txt
-pytest                      # 78 unit + API tests (SQLite in memory, fakes for RabbitMQ, SMTP, MinIO)
+pytest                      # 79 unit + API tests (SQLite in memory, fakes for RabbitMQ, SMTP, MinIO)
 ```
 Integration tests with a real PostgreSQL (needs `docker compose up -d`):
 ```bash
-LAF_TEST_DATABASE_URL="postgresql+psycopg://laf:<POSTGRES_PASSWORD>@127.0.0.1:5433/laf_test" pytest -v   # 82 tests
+LAF_TEST_DATABASE_URL="postgresql+psycopg://laf:<POSTGRES_PASSWORD>@127.0.0.1:5433/laf_test" pytest -v   # 83 tests
 ```
 Without `LAF_TEST_DATABASE_URL` the 4 integration tests are reported as skipped.
 End-to-end check of the running Docker system: `python backend/scripts/demo_flow.py` (15 steps).
 
-**Final result:** `82 passed` with PostgreSQL; `78 passed, 4 skipped` without it; demo script: `All checks passed`.
+**Final result:** `83 passed` with PostgreSQL; `79 passed, 4 skipped` without it; demo script: `All checks passed`.
 
 ## Required categories
 | Category | Test | Behaviour protected |
@@ -35,6 +35,7 @@ End-to-end check of the running Docker system: `python backend/scripts/demo_flow
 | Failure / resilience | `test_resilience.py::test_failed_event_write_leaves_no_partial_claim` | Failed DB write in the middle of a request leaves no partial data (item status and claim rolled back) |
 | Failure / resilience | `test_resilience.py::test_repeated_claim_request_does_not_create_a_second_claim` | Duplicate request does not repeat the operation |
 | Failure / resilience | `test_api.py::test_denied_approve_returns_403_and_audit_row_survives` | Unauthorized user cannot approve; the denial is audited even though the request fails |
+| Failure / resilience | `test_transactions.py::test_commit_happens_before_the_response_is_sent` | A client that gets `201` and sends the next request at once (register → login) always sees its own data |
 | Failure / resilience | `test_platform.py::test_ready_returns_503_when_database_is_down` | Unavailable database is reported by `/ready` (Docker marks the API unhealthy) |
 | Security | `test_platform.py::test_login_is_throttled_after_repeated_failures` | Password guessing → 429, even with the right password afterwards |
 | Security | `test_claim_flow.py::test_file_renamed_to_jpeg_is_rejected`, `test_photo_rules` | Only real images, ≤ 5 MB, ≤ 3, only finder or staff |
@@ -53,4 +54,5 @@ End-to-end check of the running Docker system: `python backend/scripts/demo_flow
 | `tests/test_notifications.py` | 10 | Relay, retries, DLQ, idempotency |
 | `tests/test_resilience.py` | 2 | Rollback and duplicate requests |
 | `tests/test_platform.py` | 10 | Throttling, health, metrics, request id, pagination, config safety |
+| `tests/test_transactions.py` | 1 | Commit before the response |
 | `tests/integration/test_postgres.py` | 4 | Real PostgreSQL: migrations, repositories, concurrency |

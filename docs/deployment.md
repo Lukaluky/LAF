@@ -55,9 +55,15 @@ volume gets all tables and an existing one gets new migrations. Buckets and the 
 | http://localhost:9001 | MinIO console (`MINIO_USER` / `MINIO_PASSWORD`) |
 | http://localhost:9090 | Prometheus (targets, alerts) |
 
-End-to-end check of the running system (15 steps, including photos in MinIO and emails via RabbitMQ):
+Demo data (12 students, 20 items with photos, 10 claims in all states; safe to run twice):
 ```bash
 pip install httpx
+python backend/scripts/seed_demo_data.py
+```
+Students `220107143`, `220107101` … `220107108` and the team IDs log in with `password123`.
+
+End-to-end check of the running system (15 steps, including photos in MinIO and emails via RabbitMQ):
+```bash
 python backend/scripts/demo_flow.py
 ```
 
