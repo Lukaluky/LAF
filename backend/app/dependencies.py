@@ -25,17 +25,21 @@ def get_session(request: Request) -> Iterator[Session]:
     yield from session_scope(request.app.state.session_factory)
 
 
-def get_audit_service(session: Session = Depends(get_session)) -> AuditService:
+# scope="function": commit before the response is sent, so the client can read its own writes at once.
+SessionDep = Depends(get_session, scope="function")
+
+
+def get_audit_service(session: Session = SessionDep) -> AuditService:
     return AuditService(SqlAlchemyAuditRepository(session))
 
 
-def get_item_service(request: Request, session: Session = Depends(get_session)) -> ItemService:
+def get_item_service(request: Request, session: Session = SessionDep) -> ItemService:
     return ItemService(SqlAlchemyItemRepository(session), OutboxPublisher(session),
                        AuditService(SqlAlchemyAuditRepository(session)),
                        request.app.state.photo_storage)
 
 
-def get_claim_service(session: Session = Depends(get_session),
+def get_claim_service(session: Session = SessionDep,
                       items: ItemService = Depends(get_item_service)) -> ClaimService:
     return ClaimService(SqlAlchemyClaimRepository(session), items,
                         AuditService(SqlAlchemyAuditRepository(session)), OutboxPublisher(session))
@@ -45,10 +49,10 @@ def get_matching_service(items: ItemService = Depends(get_item_service)) -> Matc
     return MatchingService(items)
 
 
-def get_identity_service(request: Request, session: Session = Depends(get_session)) -> IdentityService:
+def get_identity_service(request: Request, session: Session = SessionDep) -> IdentityService:
     return IdentityService(SqlAlchemyUserRepository(session), BcryptHasher(), request.app.state.login_throttle)
 
 
-def get_report_service(session: Session = Depends(get_session),
+def get_report_service(session: Session = SessionDep,
                        items: ItemService = Depends(get_item_service)) -> ReportService:
     return ReportService(items, AuditService(SqlAlchemyAuditRepository(session)))
