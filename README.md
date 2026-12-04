@@ -174,4 +174,4 @@ docs/
 | Bulatkan Lukman | Authentication (JWT, bcrypt, login throttling), UUIDs, MinIO photos with signature check, RabbitMQ outbox relay and notifier with retries/DLQ/idempotency, React web app, Docker Compose + Alembic + nginx, JSON logging and Prometheus, PostgreSQL integration tests, ADR-003/006/007/008 | `7b617fe`, `e9cc579`, branch `release/final-defense`; Milestone 3 base `6be40f3` |
 | Sanzharyk Sayat | Match suggestions (Strategy pattern), matching and failure tests, Milestone 4 documentation, ADR-004 | `2f79115`, `48714f2`, `6cac6ad`, PR #2 `feature/sanzharyk-match-suggestions`; ItemReturned event `25f0eb4` on `feature/item-returned-event` (not merged) |
 | Issabek | Monthly reports and CSV/JSON export (Template Method), report tests, ADR-005, reports component diagram | `8d25834`, `0a75e4d`, `03cbe74`, `1474168`, branch `feature/issabek-reports` |
-| Turuunbyek Nuralibyek | _to be filled in by the member_ | _commit or pull-request link_ |
+| Turuunbyek Nuralibyek | Finder confirmation email for registered found items, with tests (AI-assisted) | `f7480ef`, branch `feature/finder-email` |
