@@ -14,6 +14,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.shared.db import Base
 from app.shared.observability import EVENTS_WRITTEN
 
+ITEM_REPORTED = "item.reported"
 ITEM_OWNER_IDENTIFIED = "item.owner_identified"
 CLAIM_SUBMITTED = "claim.submitted"
 CLAIM_APPROVED = "claim.approved"

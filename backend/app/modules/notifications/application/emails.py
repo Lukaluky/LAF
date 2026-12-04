@@ -5,7 +5,7 @@ from typing import Any
 from app.modules.notifications.domain.email import Email
 from app.shared.config import Settings
 from app.shared.events import (CLAIM_APPROVED, CLAIM_REJECTED, CLAIM_SUBMITTED,
-                               ITEM_OWNER_IDENTIFIED)
+                               ITEM_OWNER_IDENTIFIED, ITEM_REPORTED)
 
 
 def student_email(student_id: str, s: Settings) -> str:
@@ -21,6 +21,15 @@ def _owner_identified(p: dict[str, Any], s: Settings) -> Email:
               f"Item: {p['title']}\nFound at: {p['location_found']}\nFound on: {p['found_on']}\n\n"
               f"Open it and submit a claim: {s.public_url}/items/{p['item_id']}\n\n"
               f"Bring your student card to the lost-and-found desk to pick it up.\n— FoundIt"),
+    )
+
+
+def _item_reported(p: dict[str, Any], s: Settings) -> Email:
+    return Email(
+        to=s.staff_email if p["finder_is_staff"] else student_email(p["finder_id"], s),
+        subject=f"FoundIt: found item registered — {p['title']}",
+        body=(f"Hello!\n\nThank you. The item you found is now registered.\n\n"
+              f"Item: {p['title']}\nDetails: {s.public_url}/items/{p['item_id']}\n— FoundIt"),
     )
 
 
@@ -49,6 +58,7 @@ def _claim_rejected(p: dict[str, Any], s: Settings) -> Email:
 
 
 TEMPLATES: dict[str, Callable[[dict[str, Any], Settings], Email]] = {
+    ITEM_REPORTED: _item_reported,
     ITEM_OWNER_IDENTIFIED: _owner_identified,
     CLAIM_SUBMITTED: _claim_submitted,
     CLAIM_APPROVED: _claim_approved,

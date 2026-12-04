@@ -45,4 +45,4 @@ def test_repeated_claim_request_does_not_create_a_second_claim(client, setup):
 
     assert len(client.get("/claims", headers=staff).json()) == 1
     with client.app.state.session_factory() as s:
-        assert [e.event_type for e in s.scalars(select(OutboxRow))] == ["claim.submitted"]
+        assert [e.event_type for e in s.scalars(select(OutboxRow))] == ["item.reported", "claim.submitted"]
