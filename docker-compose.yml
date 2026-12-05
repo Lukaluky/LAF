@@ -18,6 +18,7 @@ x-backend-env: &backend-env
   LAF_SMTP_PASSWORD: ${LAF_SMTP_PASSWORD:-}
   LAF_SMTP_STARTTLS: ${LAF_SMTP_STARTTLS:-false}
   LAF_MAIL_FROM: ${LAF_MAIL_FROM:-FoundIt <noreply@foundit.local>}
+  LAF_EMAIL_DOMAIN: ${LAF_EMAIL_DOMAIN:-stu.sdu.edu.kz}
   LAF_STAFF_EMAIL: ${LAF_STAFF_EMAIL:-lost-and-found@sdu.edu.kz}
   LAF_PUBLIC_URL: ${LAF_PUBLIC_URL:-http://localhost:8080}
   LAF_RETRY_DELAY_MS: ${LAF_RETRY_DELAY_MS:-10000}

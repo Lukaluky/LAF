@@ -44,7 +44,7 @@ def test_full_flow_over_http(client, users):
     assert staff_view["status"] == "RETURNED" and staff_view["returned_to"] == "220107143"
     assert client.get("/items", headers=users["owner"]).json() == []
     assert [c["status"] for c in client.get("/claims/mine", headers=users["owner"]).json()] == ["APPROVED"]
-    assert [e.event_type for e in _outbox(client)] == ["claim.submitted", "claim.approved"]
+    assert [e.event_type for e in _outbox(client)] == ["item.reported", "claim.submitted", "claim.approved"]
 
 
 def test_owner_student_id_writes_event_to_outbox_in_same_transaction(client, users):
@@ -52,7 +52,8 @@ def test_owner_student_id_writes_event_to_outbox_in_same_transaction(client, use
                        headers=users["finder"]).json()
     assert item["owner_student_id"] == "220107143"
 
-    [event] = _outbox(client)
+    [reported, event] = _outbox(client)
+    assert reported.event_type == "item.reported"
     assert event.event_type == ITEM_OWNER_IDENTIFIED and event.published_at is None
     assert event.payload["owner_student_id"] == "220107143" and event.payload["item_id"] == item["id"]
 

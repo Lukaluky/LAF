@@ -23,7 +23,7 @@ def test_owner_claims_item_and_staff_approves_handover(world):
     assert approved.status is ClaimStatus.APPROVED and approved.decided_by == STAFF.id
     assert stored.status is ItemStatus.RETURNED
     assert stored.returned_to == OWNER.id and stored.returned_at is not None
-    assert world.events.types == ["claim.submitted", "claim.approved"]
+    assert world.events.types == ["item.reported", "claim.submitted", "claim.approved"]
     assert stored not in world.items.search()  # returned items leave public search
 
 
@@ -75,16 +75,17 @@ def test_rejected_claim_makes_item_claimable_again(world):
 # 4. Owner identified by student ID -> event for RabbitMQ
 def test_item_with_owner_student_id_publishes_event(world):
     item = world.report_backpack(owner_student_id=OWNER.id)
-    [event] = world.events.events
+    [reported, event] = world.events.events
+    assert reported.type == "item.reported"
     assert event.type == ITEM_OWNER_IDENTIFIED
     assert event.payload["owner_student_id"] == OWNER.id and event.payload["item_id"] == str(item.id)
     assert [i.id for i in world.items.found_for(OWNER)] == [item.id]
     assert world.items.found_for(OTHER) == []
 
 
-def test_item_without_owner_publishes_nothing(world):
+def test_item_without_owner_publishes_only_the_confirmation(world):
     world.report_backpack()
-    assert world.events.events == []
+    assert world.events.types == ["item.reported"]
 
 
 def test_finder_cannot_name_themselves_as_owner(world):

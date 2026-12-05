@@ -8,7 +8,7 @@ from app.modules.notifications.domain.email import PermanentDeliveryError, Tempo
 from app.modules.notifications.infrastructure.inbox import InMemoryInbox, SqlAlchemyInbox
 from app.shared.config import Settings
 from app.shared.db import make_session_factory
-from app.shared.events import ITEM_OWNER_IDENTIFIED, OutboxPublisher, OutboxRow
+from app.shared.events import ITEM_OWNER_IDENTIFIED, ITEM_REPORTED, OutboxPublisher, OutboxRow
 from app.worker.relay import relay_once
 
 PAYLOAD = {"item_id": "abc", "title": "Student card", "location_found": "Block F",
@@ -104,3 +104,17 @@ def test_retry_succeeds_after_server_recovers():
 def test_bad_messages_are_not_retried(body, mailer, expected):
     assert NotificationHandler(InMemoryInbox(), mailer, SETTINGS).handle("m1", body, 0) is expected
     assert mailer.sent == []
+
+
+@pytest.mark.parametrize("is_staff,expected", [
+    (False, "220107137@stu.sdu.edu.kz"),
+    (True, SETTINGS.staff_email),
+])
+def test_finder_gets_confirmation_email(is_staff, expected):
+    payload = {"item_id": "abc", "title": "Student card", "finder_id": "220107137",
+               "finder_is_staff": is_staff}
+    body = json.dumps({"type": ITEM_REPORTED, "payload": payload}).encode()
+    mailer = FakeMailer()
+    assert NotificationHandler(InMemoryInbox(), mailer, SETTINGS).handle("m1", body, 0) is Outcome.SENT
+    [email] = mailer.sent
+    assert email.to == expected and "Student card" in email.subject

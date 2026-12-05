@@ -9,7 +9,7 @@ from app.modules.items.domain.item import (MAX_PHOTO_BYTES, MAX_PHOTOS, PHOTO_TY
                                            Photo, detect_photo_type)
 from app.shared.auth import CurrentUser
 from app.shared.errors import BusinessRuleViolation, NotFound, PermissionDenied
-from app.shared.events import ITEM_OWNER_IDENTIFIED, EventPublisher
+from app.shared.events import ITEM_OWNER_IDENTIFIED, ITEM_REPORTED, EventPublisher
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,10 @@ class ItemService:
             finder_id=user.id,
             owner_student_id=owner,
         ))
+        self._events.publish(ITEM_REPORTED, {
+            "item_id": str(item.id), "title": item.title, "finder_id": user.id,
+            "finder_is_staff": user.is_staff,
+        })
         if owner:
             self._events.publish(ITEM_OWNER_IDENTIFIED, {
                 "item_id": str(item.id), "title": item.title,

@@ -55,7 +55,7 @@ def test_repository_round_trip_keeps_uuid_photos_and_outbox(factory):
         SqlAlchemyItemRepository(s).add_photo(item_id, Photo(object_key="items/a.png", content_type="image/png"))
     with factory() as s:
         item = SqlAlchemyItemRepository(s).get(item_id)
-        events = s.scalars(select(OutboxRow)).all()
+        events = s.scalars(select(OutboxRow).where(OutboxRow.event_type == "item.owner_identified")).all()
     assert item.owner_student_id == "220107143" and [p.object_key for p in item.photos] == ["items/a.png"]
     assert [(e.event_type, e.payload["item_id"]) for e in events] == [("item.owner_identified", str(item_id))]
 
